@@ -1,0 +1,54 @@
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Node.js
+node_modules/
+dist/
+build/
+.vite/
+
+# Machine learning models and datasets
+*.pt
+*.pth
+*.onnx
+*.pkl
+*.joblib
+*.h5
+*.csv
+*.parquet
+uploads/
+datasets/
+models/
+artifacts/
+
+# Logs and temporary files
+*.log
+logs/
+temp/
+tmp/
+
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
