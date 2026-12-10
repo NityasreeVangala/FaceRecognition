@@ -2,16 +2,20 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.router import api_router
+from app.core.config import settings
+
+
 app = FastAPI(
-    title="Face Recognition API",
+    title=settings.APP_NAME,
     description="Backend API for the Face Recognition System",
     version="1.0.0"
 )
 
-# Allow our React frontend to communicate with the backend.
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[settings.FRONTEND_ORIGIN],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -30,6 +34,9 @@ def home():
 def health_check():
     return {
         "status": "healthy",
-        "application": "Face Recognition API",
+        "application": settings.APP_NAME,
         "version": "1.0.0"
     }
+
+
+app.include_router(api_router)
