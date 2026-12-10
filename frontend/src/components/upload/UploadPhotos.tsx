@@ -1,165 +1,233 @@
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { uploadPhotos } from "../../api/upload";
 
-import DropZone from "./DropZone";
-import PhotoPreview from "./PhotoPreview";
+const MAX_FILES = 20;
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
-import type { SelectedPhoto } from "./types";
+const ALLOWED_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
+
+interface SelectedPhoto {
+  id: string;
+  file: File;
+  preview: string;
+}
 
 export default function UploadPhotos() {
-
   const [personName, setPersonName] = useState("");
 
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
 
-  const [error, setError] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
 
-  const [success, setSuccess] = useState("");
+  const [isUploading, setIsUploading] = useState(false);
 
-  const MAX_FILE_SIZE = 10 * 1024 * 1024;
+  const [uploadError, setUploadError] = useState("");
 
-  const ALLOWED_TYPES = [
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-  ];
+  const [uploadSuccess, setUploadSuccess] = useState("");
 
-  const handleFilesSelected = (files: File[]) => {
+  const [uploadedPersonId, setUploadedPersonId] = useState("");
 
-    setError("");
-    setSuccess("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Release preview URLs when photographs are removed
+  // or when the component is unmounted.
+  useEffect(() => {
+    return () => {
+      photos.forEach((photo) => {
+        URL.revokeObjectURL(photo.preview);
+      });
+    };
+  }, [photos]);
+
+  // Validate and add photographs
+  const addPhotos = (selectedFiles: File[]) => {
+    setUploadError("");
+    setUploadSuccess("");
+    setUploadedPersonId("");
 
     const validPhotos: SelectedPhoto[] = [];
     const errors: string[] = [];
 
-    files.forEach((file) => {
+    const remainingSlots = MAX_FILES - photos.length;
 
+    if (selectedFiles.length > remainingSlots) {
+      errors.push(
+        `You can select only ${remainingSlots} more photographs.`
+      );
+    }
+
+    for (const file of selectedFiles.slice(0, remainingSlots)) {
       if (!ALLOWED_TYPES.includes(file.type)) {
-        errors.push(`${file.name}: Unsupported file type`);
-        return;
+        errors.push(`${file.name}: Unsupported file format.`);
+        continue;
       }
 
       if (file.size === 0) {
-        errors.push(`${file.name}: Empty file`);
-        return;
+        errors.push(`${file.name}: File is empty.`);
+        continue;
       }
 
       if (file.size > MAX_FILE_SIZE) {
-        errors.push(`${file.name}: File exceeds 10 MB`);
-        return;
+        errors.push(`${file.name}: File exceeds 10 MB.`);
+        continue;
       }
 
-      const photo: SelectedPhoto = {
+      validPhotos.push({
         id: crypto.randomUUID(),
-        file: file,
-        previewUrl: URL.createObjectURL(file),
-      };
-
-      validPhotos.push(photo);
-
-    });
-
-    setPhotos((previousPhotos) => {
-      const existingKeys = new Set(
-        previousPhotos.map(
-          (photo) =>
-            `${photo.file.name}-${photo.file.size}-${photo.file.lastModified}`
-        )
-      );
-
-      const uniqueNewPhotos = validPhotos.filter((photo) => {
-        const key =
-          `${photo.file.name}-${photo.file.size}-${photo.file.lastModified}`;
-
-        if (existingKeys.has(key)) {
-          URL.revokeObjectURL(photo.previewUrl);
-          return false;
-        }
-
-        existingKeys.add(key);
-        return true;
+        file,
+        preview: URL.createObjectURL(file),
       });
+    }
 
-      return [...previousPhotos, ...uniqueNewPhotos];
-    });
+    setPhotos((previous) => [
+      ...previous,
+      ...validPhotos,
+    ]);
 
     if (errors.length > 0) {
-      setError(errors.join(". "));
+      setUploadError(errors.join(" "));
     }
-
-    if (validPhotos.length > 0) {
-      setSuccess(
-        `${validPhotos.length} valid photograph(s) processed.`
-      );
-    }
-
   };
 
-  const handleRemovePhoto = (id: string) => {
+  // Handle normal file selection
+  const handleFileChange = (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = Array.from(event.target.files || []);
 
-    const photoToRemove = photos.find(
-      (photo) => photo.id === id
+    addPhotos(files);
+
+    event.target.value = "";
+  };
+
+  // Handle drag over
+  const handleDragOver = (
+    event: React.DragEvent<HTMLDivElement>
+  ) => {
+    event.preventDefault();
+    setIsDragging(true);
+  };
+
+  // Handle drag leave
+  const handleDragLeave = (
+    event: React.DragEvent<HTMLDivElement>
+  ) => {
+    event.preventDefault();
+    setIsDragging(false);
+  };
+
+  // Handle dropped files
+  const handleDrop = (
+    event: React.DragEvent<HTMLDivElement>
+  ) => {
+    event.preventDefault();
+    setIsDragging(false);
+
+    const files = Array.from(event.dataTransfer.files);
+
+    addPhotos(files);
+  };
+
+  // Remove a selected photograph
+  const removePhoto = (id: string) => {
+    setPhotos((previous) =>
+      previous.filter((photo) => photo.id !== id)
     );
 
-    if (photoToRemove) {
-      URL.revokeObjectURL(photoToRemove.previewUrl);
-    }
-
-    setPhotos((previousPhotos) =>
-      previousPhotos.filter((photo) => photo.id !== id)
-    );
-
-    setSuccess("");
+    setUploadSuccess("");
+    setUploadedPersonId("");
   };
 
-  const handleClearAll = () => {
-
-    photos.forEach((photo) => {
-      URL.revokeObjectURL(photo.previewUrl);
-    });
-
-    setPhotos([]);
-    setSuccess("");
-    setError("");
-  };
-
-  const handleContinue = () => {
+  // Upload photographs to FastAPI
+  const handleUpload = async () => {
+    setUploadError("");
+    setUploadSuccess("");
 
     if (!personName.trim()) {
-      setError("Please enter the person's name.");
+      setUploadError("Please enter the person's name.");
       return;
     }
 
     if (photos.length === 0) {
-      setError("Please select at least one photograph.");
+      setUploadError("Please select at least one photograph.");
       return;
     }
 
-    setError("");
+    try {
+      setIsUploading(true);
 
-    setSuccess(
-      `${photos.length} photograph(s) are ready for ${personName}.`
-    );
+      const filesToUpload = photos.map(
+        (photo) => photo.file
+      );
 
+      const result = await uploadPhotos(
+        personName.trim(),
+        filesToUpload
+      );
+
+      setUploadSuccess(
+        `${result.uploaded_count} photographs uploaded successfully for ${result.person_name}.`
+      );
+
+      setUploadedPersonId(result.person_id);
+
+      console.log("Backend upload response:", result);
+
+    } catch (error: unknown) {
+      console.error("Upload failed:", error);
+
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "response" in error
+      ) {
+        const response = (
+          error as {
+            response?: {
+              data?: {
+                detail?: string;
+              };
+            };
+          }
+        ).response;
+
+        setUploadError(
+          response?.data?.detail ||
+          "Backend rejected the upload."
+        );
+      } else {
+        setUploadError(
+          "Unable to connect to the backend. Check whether FastAPI is running."
+        );
+      }
+
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   return (
-    <div className="space-y-8">
+    <div className="max-w-4xl mx-auto p-6 space-y-6">
 
       <div>
-        <h2 className="text-2xl font-bold">
-          Upload Photos
-        </h2>
+        <h1 className="text-2xl font-bold">
+          Upload Photographs
+        </h1>
 
-        <p className="mt-2 text-gray-500">
-          Register a person by selecting their photographs.
+        <p className="text-gray-500 mt-2">
+          Upload photographs to build your face recognition dataset.
         </p>
       </div>
 
-      <div className="rounded-xl border bg-white p-6">
-
-        <label className="mb-2 block font-medium">
-          Person's Name
+      {/* Person name */}
+      <div className="space-y-2">
+        <label className="font-semibold">
+          Person Name
         </label>
 
         <input
@@ -169,49 +237,136 @@ export default function UploadPhotos() {
             setPersonName(event.target.value)
           }
           placeholder="Enter person's name"
-          className="w-full rounded-lg border px-4 py-3 outline-none focus:border-blue-500"
+          disabled={isUploading}
+          className="w-full border rounded-lg p-3"
         />
-
       </div>
 
-      <DropZone onFilesSelected={handleFilesSelected} />
+      {/* Drag and drop area */}
+      <div
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        onClick={() => {
+          if (!isUploading) {
+            fileInputRef.current?.click();
+          }
+        }}
+        className={`border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition ${
+          isDragging
+            ? "border-blue-500 bg-blue-50"
+            : "border-gray-300 hover:border-blue-400"
+        }`}
+      >
+        <div className="text-4xl mb-3">
+          📸
+        </div>
 
-      {error && (
-        <div className="rounded-lg bg-red-50 p-4 text-sm text-red-700">
-          {error}
+        <h2 className="font-semibold text-lg">
+          Drag and drop photographs here
+        </h2>
+
+        <p className="text-gray-500 mt-2">
+          Or click to browse your computer
+        </p>
+
+        <p className="text-sm text-gray-400 mt-2">
+          JPG, JPEG, PNG, WEBP · Maximum 10 MB per image · 20 images
+        </p>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          multiple
+          hidden
+          onChange={handleFileChange}
+          disabled={isUploading}
+        />
+      </div>
+
+      {/* Selected photographs */}
+      <div className="space-y-3">
+        <div className="flex justify-between items-center">
+          <h2 className="font-semibold">
+            Selected Photographs
+          </h2>
+
+          <span className="text-sm text-gray-500">
+            {photos.length}/{MAX_FILES}
+          </span>
+        </div>
+
+        {photos.length === 0 ? (
+          <p className="text-gray-400 text-center p-6 border rounded-lg">
+            No photographs selected yet.
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+
+            {photos.map((photo) => (
+              <div
+                key={photo.id}
+                className="border rounded-lg p-2 relative"
+              >
+                <img
+                  src={photo.preview}
+                  alt={photo.file.name}
+                  className="w-full h-32 object-cover rounded-md"
+                />
+
+                <p className="text-xs truncate mt-2">
+                  {photo.file.name}
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => removePhoto(photo.id)}
+                  disabled={isUploading}
+                  className="text-red-600 text-sm mt-2"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+
+          </div>
+        )}
+      </div>
+
+      {/* Error message */}
+      {uploadError && (
+        <div className="bg-red-50 text-red-700 p-4 rounded-lg">
+          {uploadError}
         </div>
       )}
 
-      {success && (
-        <div className="rounded-lg bg-green-50 p-4 text-sm text-green-700">
-          {success}
+      {/* Success message */}
+      {uploadSuccess && (
+        <div className="bg-green-50 text-green-700 p-4 rounded-lg space-y-2">
+          <p className="font-semibold">
+            Upload successful!
+          </p>
+
+          <p>{uploadSuccess}</p>
+
+          <p className="text-sm break-all">
+            Person ID: {uploadedPersonId}
+          </p>
         </div>
       )}
 
-      <PhotoPreview
-        photos={photos}
-        onRemove={handleRemovePhoto}
-      />
-
-      {photos.length > 0 && (
-        <div className="flex flex-wrap gap-3">
-
-          <button
-            onClick={handleClearAll}
-            className="rounded-lg border px-5 py-3 hover:bg-gray-50"
-          >
-            Clear All
-          </button>
-
-          <button
-            onClick={handleContinue}
-            className="rounded-lg bg-blue-600 px-5 py-3 text-white hover:bg-blue-700"
-          >
-            Continue
-          </button>
-
-        </div>
-      )}
+      {/* Upload button */}
+      <button
+        type="button"
+        onClick={handleUpload}
+        disabled={isUploading || photos.length === 0}
+        className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white font-semibold rounded-lg p-4"
+      >
+        {isUploading
+          ? "Uploading Photographs..."
+          : "Upload Photographs"}
+      </button>
 
     </div>
   );
