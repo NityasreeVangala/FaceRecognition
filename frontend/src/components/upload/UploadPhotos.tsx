@@ -1,6 +1,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { uploadPhotos } from "../../api/upload";
+import ModelTraining from "../training/ModelTraining";
 
 const MAX_FILES = 20;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -19,18 +20,18 @@ interface SelectedPhoto {
 
 export default function UploadPhotos() {
   const [personName, setPersonName] = useState("");
-
   const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
-
   const [isDragging, setIsDragging] = useState(false);
-
   const [isUploading, setIsUploading] = useState(false);
-
   const [uploadError, setUploadError] = useState("");
-
   const [uploadSuccess, setUploadSuccess] = useState("");
-
   const [uploadedPersonId, setUploadedPersonId] = useState("");
+
+  // Day 9: Store information for the training component.
+  const [trainingInfo, setTrainingInfo] = useState<{
+    personName: string;
+    uploadedCount: number;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -44,11 +45,12 @@ export default function UploadPhotos() {
     };
   }, [photos]);
 
-  // Validate and add photographs
+  // Validate and add photographs.
   const addPhotos = (selectedFiles: File[]) => {
     setUploadError("");
     setUploadSuccess("");
     setUploadedPersonId("");
+    setTrainingInfo(null);
 
     const validPhotos: SelectedPhoto[] = [];
     const errors: string[] = [];
@@ -94,7 +96,7 @@ export default function UploadPhotos() {
     }
   };
 
-  // Handle normal file selection
+  // Handle normal file selection.
   const handleFileChange = (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -105,7 +107,7 @@ export default function UploadPhotos() {
     event.target.value = "";
   };
 
-  // Handle drag over
+  // Handle drag over.
   const handleDragOver = (
     event: React.DragEvent<HTMLDivElement>
   ) => {
@@ -113,7 +115,7 @@ export default function UploadPhotos() {
     setIsDragging(true);
   };
 
-  // Handle drag leave
+  // Handle drag leave.
   const handleDragLeave = (
     event: React.DragEvent<HTMLDivElement>
   ) => {
@@ -121,7 +123,7 @@ export default function UploadPhotos() {
     setIsDragging(false);
   };
 
-  // Handle dropped files
+  // Handle dropped files.
   const handleDrop = (
     event: React.DragEvent<HTMLDivElement>
   ) => {
@@ -133,7 +135,7 @@ export default function UploadPhotos() {
     addPhotos(files);
   };
 
-  // Remove a selected photograph
+  // Remove a selected photograph.
   const removePhoto = (id: string) => {
     setPhotos((previous) =>
       previous.filter((photo) => photo.id !== id)
@@ -141,12 +143,14 @@ export default function UploadPhotos() {
 
     setUploadSuccess("");
     setUploadedPersonId("");
+    setTrainingInfo(null);
   };
 
-  // Upload photographs to FastAPI
+  // Upload photographs to FastAPI.
   const handleUpload = async () => {
     setUploadError("");
     setUploadSuccess("");
+    setTrainingInfo(null);
 
     if (!personName.trim()) {
       setUploadError("Please enter the person's name.");
@@ -175,6 +179,13 @@ export default function UploadPhotos() {
       );
 
       setUploadedPersonId(result.person_id);
+
+      // Day 9: Pass successful upload information
+      // to the model training interface.
+      setTrainingInfo({
+        personName: result.person_name,
+        uploadedCount: result.uploaded_count,
+      });
 
       console.log("Backend upload response:", result);
 
@@ -303,7 +314,6 @@ export default function UploadPhotos() {
           </p>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-
             {photos.map((photo) => (
               <div
                 key={photo.id}
@@ -329,7 +339,6 @@ export default function UploadPhotos() {
                 </button>
               </div>
             ))}
-
           </div>
         )}
       </div>
@@ -367,6 +376,14 @@ export default function UploadPhotos() {
           ? "Uploading Photographs..."
           : "Upload Photographs"}
       </button>
+
+      {/* Day 9: Model training interface */}
+      {trainingInfo && (
+        <ModelTraining
+          personName={trainingInfo.personName}
+          uploadedCount={trainingInfo.uploadedCount}
+        />
+      )}
 
     </div>
   );
