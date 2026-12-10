@@ -30,6 +30,7 @@ def home():
     }
 
 
+# Keep the existing health endpoint for compatibility
 @app.get("/health")
 def health_check():
     return {
@@ -39,4 +40,5 @@ def health_check():
     }
 
 
+# Register all versioned API routes
 app.include_router(api_router)
